@@ -61,16 +61,23 @@ const lineasDeRelbase = unstable_cache(
   { revalidate: 7 * 86400 }
 );
 
-/** Listado del dia, tambien compartido entre instancias por VIGENCIA_MS. */
+/**
+ * Listado del dia, compartido entre instancias. La cache de Vercel entrega lo
+ * vencido y recien despues lo renueva: si nadie abria la app en horas, la
+ * primera visita mostraba el listado de la manana (Hugo, 30-11: guias de las
+ * 11:20 sin aparecer a las 14:50). Por eso la clave lleva el tramo de
+ * VIGENCIA_MS: en un tramo nuevo no hay nada guardado y se lee Relbase.
+ */
 const listadoDeHoy = unstable_cache(
-  async (fecha: string) => (await recorrerGuiasDesde(fecha)).filter((g) => g.start_date === fecha),
-  ["relbase-guias-hoy-v1"],
-  { revalidate: VIGENCIA_MS / 1000 }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- solo separa la clave de cache
+  async (fecha: string, _tramo: number) => (await recorrerGuiasDesde(fecha)).filter((g) => g.start_date === fecha),
+  ["relbase-guias-hoy-v2"],
+  { revalidate: (2 * VIGENCIA_MS) / 1000 }
 );
 
 async function leer(): Promise<{ guias: RelbaseDteResumen[]; fecha: string }> {
   const fecha = hoyChile();
-  const guias = await listadoDeHoy(fecha);
+  const guias = await listadoDeHoy(fecha, Math.floor(Date.now() / VIGENCIA_MS));
   // Productos solo de las guias nuevas, de a 5 a la vez (el cliente igual respeta el limite de Relbase).
   const sinDetalle = guias.filter((g) => g.sii_status !== "cancel" && !esBins(g.contact) && !lineasPorGuia.has(g.id));
   await enLotes(sinDetalle, 5, async (g) => {
