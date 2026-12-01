@@ -310,6 +310,24 @@ export interface Database {
         Update: Partial<ReporteDescargado>;
         Relationships: [];
       };
+      facturacion_empresas: {
+        Row: FacturacionEmpresa;
+        Insert: Partial<FacturacionEmpresa>;
+        Update: Partial<FacturacionEmpresa>;
+        Relationships: [];
+      };
+      facturas: {
+        Row: Factura;
+        Insert: Partial<Factura>;
+        Update: Partial<Factura>;
+        Relationships: [];
+      };
+      facturas_guias: {
+        Row: { empresa: string; folio: number; factura_id: string; created_at: string };
+        Insert: { empresa: string; folio: number; factura_id: string };
+        Update: Partial<{ empresa: string; folio: number; factura_id: string }>;
+        Relationships: [];
+      };
       guias_manuales: {
         Row: GuiaManual;
         Insert: Partial<GuiaManual>;
@@ -367,5 +385,62 @@ export type ReporteDescargado = {
   monto_neto: number;
   usuario_id: string | null;
   usuario: string | null;
+  /** 0027: guias exactas del reporte; null en los anteriores al 01-12-2026. */
+  detalle: GuiaDeReporte[] | null;
   created_at: string;
+};
+
+/** Guia tal como queda guardada en un reporte (0027). */
+export type GuiaDeReporte = { dteId: number; folio: number; fecha: string; centro: string; neto: number };
+
+/** Datos fijos de facturacion por empresa (0027). */
+export type FacturacionEmpresa = {
+  empresa: string;
+  customer_id: number;
+  product_id: number;
+  type_payment_id: number;
+  seller_id: number | null;
+  ware_house_id: number;
+  dias_vencimiento: number;
+  max_referencias: number;
+  glosa: string;
+  nombres_centro: Record<string, string>;
+  /** 0028: ciudad y comuna fijas de la factura; null = las de la ficha del cliente. */
+  city_id: number | null;
+  commune_id: number | null;
+  activo: boolean;
+  updated_at: string;
+};
+
+export type EstadoFactura = "pendiente" | "emitiendo" | "emitida" | "error" | "incierta";
+
+/** Factura emitida (o por emitir) desde un reporte (0027). */
+export type Factura = {
+  id: string;
+  reporte_id: string;
+  empresa: string;
+  centro: string;
+  parte: number;
+  nombre_factura: string;
+  glosa: string;
+  guias: { dteId: number; folio: number; fecha: string; neto: number }[];
+  monto_neto: number;
+  fecha_emision: string;
+  fecha_vencimiento: string;
+  estado: EstadoFactura;
+  dte_id: number | null;
+  folio: number | null;
+  mensaje_error: string | null;
+  payload: unknown;
+  tomada_en: string | null;
+  usuario_id: string | null;
+  usuario: string | null;
+  emitida_en: string | null;
+  created_at: string;
+  /** Releida en Relbase despues de emitir (0029): null = todavia sin verificar. */
+  verificada_en: string | null;
+  /** Lo que no calzo al releerla; null = todo igual a lo enviado. */
+  diferencias: string | null;
+  sii_estado: string | null;
+  revisado_hasta_dte: number | null;
 };

@@ -87,6 +87,37 @@ export interface RelbaseCrearDtePayload {
   arrival_date?: string; // AAAA-MM-DD
 }
 
+/** Id de Relbase (GET /referencias) para referenciar una guia de despacho (codigo SII 52). */
+export const REFERENCIA_GUIA_DESPACHO = 20;
+
+/**
+ * Factura electronica (type_document: 33), como las que Hugo emite a mano:
+ * una linea por el neto del centro y cada guia como referencia.
+ */
+export interface RelbaseCrearFacturaPayload {
+  type_document: 33;
+  start_date: string; // dd-mm-yyyy
+  end_date: string; // dd-mm-yyyy (vencimiento)
+  customer_id: number;
+  address: string;
+  city_id: number;
+  commune_id: number;
+  type_payment_id: number;
+  seller_id?: number;
+  ware_house_id: number;
+  comment: string;
+  products: RelbaseDteProducto[];
+  references: { reference_id: number; folio_ref: string; date_ref: string; rut_otr?: string }[];
+}
+
+/** Referencia tal como viene en GET /dtes/{id}. */
+export interface RelbaseDteReferencia {
+  code_ref: number | string | null;
+  tpo_doc_ref_id: number | null;
+  folio_ref: string | null;
+  date_ref: string | null;
+}
+
 /** Cliente de Relbase (GET /clientes/{id}); solo los campos que usa la app. */
 export interface RelbaseCliente {
   id: number;

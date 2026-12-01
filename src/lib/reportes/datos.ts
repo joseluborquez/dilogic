@@ -5,7 +5,7 @@ import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { dividirEnLotes } from "@/lib/util/lotes";
 import { unificarCentros } from "@/lib/ventas/centros";
 import { guiasNuevasDeHoy, lineasDeHoy } from "@/lib/ventas/hoy";
-import { empresasPorCliente, esBins, hoyChile } from "@/lib/ventas/indicadores";
+import { centrosOficiales, empresasPorCliente, esBins, hoyChile } from "@/lib/ventas/indicadores";
 
 /**
  * Datos de los reportes por empresa (Cermaq, Multiexport, Yadran), leidos de
@@ -131,15 +131,25 @@ export async function guiasDeEmpresa(empresa: EmpresaReporte, desde = DESDE_SIEM
   }
   const validas: FilaGuia[] = [...candidatas.filter((g) => !binsPorCodigo.has(Number(g.dte_id))), ...(hoyLeido ?? [])];
 
+  // Centro de la lista oficial (Empresas) cuando el contacto esta en ella como centro o traspaso:
+  // «STOKES» es Stokes 753 (Hugo, 01-12-2026). Asi el reporte y las facturas muestran los mismos centros.
+  const centroDe = await centrosOficiales();
+  const nombreBase = (g: FilaGuia) => {
+    const contacto = (g.contacto ?? "").trim();
+    if (!contacto) return "SIN CENTRO";
+    const o = centroDe(cliente, contacto);
+    return !o.nuevo && (o.tipo === "centro" || o.tipo === "traspaso") ? o.centro.toUpperCase() : contacto;
+  };
+
   const conteo = new Map<string, number>();
   for (const g of validas) {
-    const c = (g.contacto ?? "").trim() || "SIN CENTRO";
+    const c = nombreBase(g);
     conteo.set(c, (conteo.get(c) ?? 0) + 1);
   }
   const nombreDe = unificarCentros([...conteo].map(([nombre, guias]) => ({ nombre, guias })));
 
   const guias = validas.map((g) => {
-    const original = (g.contacto ?? "").trim() || "SIN CENTRO";
+    const original = nombreBase(g);
     const centro = nombreCompleto(nombreDe.get(original) ?? original);
     return {
       dteId: Number(g.dte_id),
@@ -235,14 +245,38 @@ export interface UltimoReporte {
   usuario: string | null;
 }
 
-/** Anota la descarga del Excel; si falla, la descarga sigue igual. */
+/**
+ * Anota el reporte con su lista exacta de guias (desde el 01-12-2026, para
+ * facturar desde el). Si un reporte identico de la misma empresa ya estaba
+ * guardado (mismo periodo y mismas guias), devuelve ese en vez de repetirlo.
+ * Devuelve el id, o null si no se pudo anotar (la descarga sigue igual).
+ */
 export async function registrarDescarga(
   empresa: EmpresaReporte,
   periodo: { desde: string; hasta: string },
   guias: GuiaReporte[],
   usuario: { id: string; nombre: string | null; email: string }
-): Promise<void> {
-  const { error } = await getSupabaseServiceClient()
+): Promise<string | null> {
+  const supabase = getSupabaseServiceClient();
+  const detalle = guias
+    .map(({ dteId, folio, fecha, centro, neto }) => ({ dteId, folio, fecha, centro, neto }))
+    .sort((a, b) => a.folio - b.folio);
+  const firma = (lista: { folio: number; neto: number; centro: string }[]) =>
+    lista.map((g) => `${g.folio}:${g.neto}:${g.centro}`).sort().join("|");
+
+  const { data: previo } = await supabase
+    .from("reportes_descargados")
+    .select("id, detalle")
+    .eq("empresa", empresa)
+    .eq("desde", periodo.desde)
+    .eq("hasta", periodo.hasta)
+    .not("detalle", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (previo?.detalle && firma(previo.detalle) === firma(detalle)) return previo.id;
+
+  const { data, error } = await supabase
     .from("reportes_descargados")
     .insert({
       empresa,
@@ -250,10 +284,17 @@ export async function registrarDescarga(
       hasta: periodo.hasta,
       guias: guias.length,
       monto_neto: guias.reduce((s, g) => s + g.neto, 0),
+      detalle,
       usuario_id: usuario.id,
       usuario: usuario.nombre ?? usuario.email,
-    });
-  if (error) console.error("Reportes: no se pudo anotar la descarga", error.message);
+    })
+    .select("id")
+    .single();
+  if (error) {
+    console.error("Reportes: no se pudo anotar la descarga", error.message);
+    return null;
+  }
+  return data.id;
 }
 
 export async function ultimoReporte(empresa: EmpresaReporte): Promise<UltimoReporte | null> {

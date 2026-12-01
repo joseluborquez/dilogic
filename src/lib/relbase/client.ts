@@ -6,6 +6,7 @@ import { obtenerAccessToken } from "./token";
 import {
   RelbaseApiError,
   type RelbaseCrearDtePayload,
+  type RelbaseCrearFacturaPayload,
   type RelbaseCrearDteResponse,
   type RelbaseDteDetalle,
   type RelbaseDteResumen,
@@ -337,6 +338,36 @@ export async function listarGuiasPagina(
     `/dtes?type_document=52&page=${page}`
   );
   return { guias: json.data?.dtes ?? [], totalPaginas: json.meta?.total_pages ?? 1 };
+}
+
+/** Solo lectura: una pagina del listado de facturas (tipo 33), de la mas nueva a la mas antigua. */
+export async function listarFacturasPagina(
+  page: number
+): Promise<{ facturas: RelbaseDteResumen[]; totalPaginas: number }> {
+  const json = await request<{ data: { dtes?: RelbaseDteResumen[] }; meta: { total_pages?: number } }>(
+    `/dtes?type_document=33&page=${page}`
+  );
+  return { facturas: json.data?.dtes ?? [], totalPaginas: json.meta?.total_pages ?? 1 };
+}
+
+/**
+ * Crea una factura electronica (type_document: 33). Efecto irreversible: solo
+ * tras confirmacion explicita de un administrador. Igual que las guias, solo
+ * se reintenta el 429: un 5xx no garantiza que la factura no haya quedado emitida.
+ */
+export async function crearFactura(
+  payload: RelbaseCrearFacturaPayload,
+  idempotencyKey: string
+): Promise<RelbaseCrearDteResponse> {
+  const res = await request<{ data: RelbaseCrearDteResponse }>(
+    "/dtes",
+    { method: "POST", body: JSON.stringify(payload), headers: { "Idempotency-Key": idempotencyKey } },
+    { esReintentable: (err) => err.status === 429 }
+  );
+  if (!res?.data?.id) {
+    throw new Error("Relbase confirmó la factura pero no devolvió su id. Revisa en Relbase si quedó emitida antes de reintentar.");
+  }
+  return res.data;
 }
 
 /** Solo lectura: trae el detalle de un DTE ya creado, incluida la URL (firmada, ~1h) del PDF. */

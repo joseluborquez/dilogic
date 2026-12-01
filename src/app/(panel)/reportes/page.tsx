@@ -27,6 +27,9 @@ import { EnlaceVentas, NavegacionVentas, SelectorMes } from "@/components/inicio
 import { GraficoMeses, type BarraMes } from "@/components/inicio/Graficos";
 import { Calendario } from "@/components/reportes/Calendario";
 import { MasVendidos, MenosVendidos, Precios, catalogoVigente } from "@/components/ventas/Detalle";
+import { configFacturacion, reportesGuardados, type ReporteGuardado } from "@/lib/facturacion/datos";
+import { facturarPeriodoAction } from "./actions";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +57,7 @@ export default async function ReportesPage({ searchParams }: { searchParams: Pro
   const actual = periodoDelMes(mes);
   const periodosGrafico = [...meses].reverse().map((m) => periodoDelMes(m));
 
-  const [, { guias, sinHoy }, pedir, catalogo, ultimo] = await Promise.all([
+  const [usuario, { guias, sinHoy }, pedir, catalogo, ultimo] = await Promise.all([
     requerirUsuario(),
     guiasDeEmpresa(empresa, `${moverMes(hoyChile().slice(0, 7), -MESES_ATRAS)}-01`),
     crearPedidorDeVentas(),
@@ -66,6 +69,10 @@ export default async function ReportesPage({ searchParams }: { searchParams: Pro
     pedir(periodoDelMes(moverMes(mes, -1))),
     ...periodosGrafico.map(pedir),
   ]);
+
+  // Facturacion (solo administradores, empresas con la facturacion activada).
+  const factura = usuario.rol === "admin" ? await configFacturacion(empresa) : null;
+  const guardados = factura ? await reportesGuardados(empresa) : [];
 
   const desde = valor(params, "desde");
   const hasta = valor(params, "hasta");
@@ -182,7 +189,20 @@ export default async function ReportesPage({ searchParams }: { searchParams: Pro
         </Bloque>
 
         {descarga && (
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-3">
+            {factura && periodo && delPeriodo.length > 0 && (
+              <form action={facturarPeriodoAction}>
+                <input type="hidden" name="empresa" value={empresa} />
+                <input type="hidden" name="desde" value={periodo.desde} />
+                <input type="hidden" name="hasta" value={periodo.hasta} />
+                <button
+                  type="submit"
+                  className="rounded-lg border border-teal px-5 py-2.5 text-sm font-semibold text-teal transition-colors hover:bg-teal hover:text-on-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
+                >
+                  Facturar este período
+                </button>
+              </form>
+            )}
             <a
               href={descarga}
               className="rounded-lg bg-teal px-5 py-2.5 text-sm font-semibold text-on-accent transition-colors hover:bg-teal-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
@@ -191,6 +211,8 @@ export default async function ReportesPage({ searchParams }: { searchParams: Pro
             </a>
           </div>
         )}
+
+        {factura && <Guardados lista={guardados} />}
 
         <header className="mt-6 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
           <h2 className="font-display text-2xl font-semibold">
@@ -278,5 +300,38 @@ function Centros({ titulo, guias }: { titulo: string | null; guias: GuiaReporte[
         </ul>
       )}
     </div>
+  );
+}
+
+/** Reportes guardados (con sus guias) y en que va su facturacion. Solo administradores. */
+function Guardados({ lista }: { lista: ReporteGuardado[] }) {
+  return (
+    <Bloque titulo="Reportes guardados" comoLeer="Cada Excel descargado queda guardado con sus guías. Desde aquí se factura.">
+      {lista.length === 0 ? (
+        <p className="text-sm text-ink-muted">Todavía no hay reportes guardados. El próximo Excel que descargues aparecerá aquí.</p>
+      ) : (
+        <ul className="divide-y divide-line rounded-lg border border-line text-sm">
+          {lista.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-baseline gap-3 px-3 py-2">
+              <span className="flex-1">
+                {fechaTexto(r.desde)} al {fechaTexto(r.hasta)}
+                <span className="text-ink-muted"> · {entero(r.guias)} guías · guardado el {fechaTexto(r.creadoEl)}</span>
+              </span>
+              <span className="w-32 text-right tabular-nums">{pesos(r.neto)}</span>
+              <span className={`w-40 text-right text-xs ${r.porRevisar ? "text-advertencia" : "text-ink-muted"}`}>
+                {r.porRevisar
+                  ? `${r.porRevisar} por revisar`
+                  : r.facturadas
+                    ? `${r.facturadas} ${r.facturadas === 1 ? "factura emitida" : "facturas emitidas"}`
+                    : "Sin facturar"}
+              </span>
+              <Link href={`/reportes/facturar/${r.id}`} className="w-20 text-right font-medium text-teal hover:underline">
+                {r.facturadas || r.porRevisar ? "Ver" : "Facturar"}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Bloque>
   );
 }
