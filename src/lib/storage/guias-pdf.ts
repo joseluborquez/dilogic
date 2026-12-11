@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseServiceClient } from "@/lib/supabase/server";
+import { agregarCopiaCedible } from "@/lib/pdf/cedible";
 
 const BUCKET = "guias-pdf";
 
@@ -12,6 +13,20 @@ function slug(valor: string): string {
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "") || "sin-categoria";
+}
+
+/**
+ * Agrega la copia cedible (desde el 11-12-2026 la API de Relbase entrega solo
+ * el original, ver pdf/cedible.ts). Si no se puede armar, se guarda el
+ * original para no dejar la guia sin PDF, y queda en el log.
+ */
+export async function conCedible(pdf: Uint8Array, folio: string): Promise<Uint8Array> {
+  try {
+    return await agregarCopiaCedible(pdf);
+  } catch (err) {
+    console.error(`No se pudo agregar la copia cedible al folio ${folio}`, err);
+    return pdf;
+  }
 }
 
 /**
@@ -34,7 +49,7 @@ export async function guardarPdfGuia(params: {
   if (!res.ok) {
     throw new Error(`No se pudo descargar el PDF de Relbase (${res.status}).`);
   }
-  const bytes = await res.arrayBuffer();
+  const bytes = await conCedible(new Uint8Array(await res.arrayBuffer()), folio);
 
   const path = centro
     ? `${slug(empresaCodigo)}/${slug(centro)}/${slug(categoria ?? "sin-categoria")}/${folio}.pdf`

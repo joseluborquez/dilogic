@@ -416,7 +416,9 @@ export async function emitirGuiaManualAction(pedida: GuiaPedida): Promise<Result
       .from("guias_manuales")
       .update({ estado: "emitida", dte_id: creada.id, folio, emitida_en: new Date().toISOString() })
       .eq("id", registro.id);
-    const pdfUrl = await obtenerPdfUrlDte(creada.id).catch(() => null);
+    // El enlace pasa por la app, que agrega la copia cedible al PDF de Relbase.
+    const pdfListo = await obtenerPdfUrlDte(creada.id).catch(() => null);
+    const pdfUrl = pdfListo ? `/api/guias-manuales/pdf?id=${registro.id}` : null;
     // La memoria nunca debe hacer fallar una guia ya emitida.
     await recordar((pedida.aprender ?? []).slice(0, 600), usuario.nombre ?? usuario.email).catch(() => undefined);
     return { status: "ok", folio, dteId: creada.id, neto, pdfUrl };
